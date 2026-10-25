@@ -71,6 +71,52 @@ def output_modalities(model)
   mods
 end
 
+# One price tier. OpenCode requires both prices; a missing output price is a
+# free output, not an absent cost block, so it is written as 0.
+def tier_cost(tier)
+  input       = price(tier["input_price"]) || 0
+  output      = price(tier["output_price"]) || 0
+  cache_read  = price(tier["cached_price"])
+  cache_write = price(tier["caching_price"])
+  return nil if input.zero? && output.zero? && cache_read.nil? && cache_write.nil?
+
+  entry = { "input" => input, "output" => output }
+  cache = {}
+  cache["read"]  = cache_read  if cache_read
+  cache["write"] = cache_write if cache_write
+  entry["cache"] = cache unless cache.empty?
+  entry
+end
+
+# Requesty prices long prompts separately and reports each tier with the prompt
+# size that starts it. OpenCode picks the largest tier whose size the prompt
+# exceeds, so the threshold maps directly onto the tier size and the 0 threshold
+# becomes the untiered base price.
+def cost(model)
+  tiers = model["pricing"]
+  if tiers.nil? || tiers.empty?
+    tiers = [{ "prompt_tokens_threshold" => 0 }.merge(
+      model.slice("input_price", "output_price", "cached_price", "caching_price")
+    )]
+  end
+
+  priced = tiers
+    .sort_by { |tier| tier["prompt_tokens_threshold"].to_i }
+    .filter_map do |tier|
+      entry = tier_cost(tier)
+      next if entry.nil?
+
+      threshold = tier["prompt_tokens_threshold"].to_i
+      threshold.zero? ? entry : entry.merge("tier" => { "type" => "context", "size" => threshold })
+    end
+
+  return nil if priced.empty?
+  # A single untiered price stays a plain object. Anything else keeps the array
+  # form, since collapsing a tier into a base price would drop its threshold.
+  return priced.first if priced.length == 1 && !priced.first.key?("tier")
+  priced
+end
+
 # ---------------------------------------------------------------------------
 # Integration into ~/.config/opencode/opencode.json or ~/.opencode/opencode.json
 # ---------------------------------------------------------------------------
@@ -146,17 +192,8 @@ chat_models.each do |m|
     "output" => output_modalities(m)
   }
 
-  # Cost. OpenCode requires both prices, so a missing one is written as 0,
-  # meaning free rather than absent. A model with no price at all gets no cost
-  # block instead of a misleading free one.
-  cost = {}
-  cost["input"]       = price(m["input_price"]) || 0
-  cost["output"]      = price(m["output_price"]) || 0
-  cache = {}
-  cache["write"] = price(m["caching_price"]) if price(m["caching_price"])
-  cache["read"]  = price(m["cached_price"])  if price(m["cached_price"])
-  cost["cache"] = cache unless cache.empty?
-  entry["cost"] = cost unless cost["input"].zero? && cost["output"].zero? && cache.empty?
+  model_cost = cost(m)
+  entry["cost"] = model_cost if model_cost
 
   # Limits
   limit = {}
