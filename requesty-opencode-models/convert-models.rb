@@ -146,7 +146,9 @@ chat_models.each do |m|
     "output" => output_modalities(m)
   }
 
-  # Cost
+  # Cost. OpenCode requires both prices, so a missing one is written as 0,
+  # meaning free rather than absent. A model with no price at all gets no cost
+  # block instead of a misleading free one.
   cost = {}
   cost["input"]       = price(m["input_price"]) || 0
   cost["output"]      = price(m["output_price"]) || 0
@@ -154,7 +156,7 @@ chat_models.each do |m|
   cache["write"] = price(m["caching_price"]) if price(m["caching_price"])
   cache["read"]  = price(m["cached_price"])  if price(m["cached_price"])
   cost["cache"] = cache unless cache.empty?
-  entry["cost"] = cost unless cost.empty?
+  entry["cost"] = cost unless cost["input"].zero? && cost["output"].zero? && cache.empty?
 
   # Limits
   limit = {}
@@ -163,15 +165,9 @@ chat_models.each do |m|
   limit["output"]  = m["max_output_tokens"].to_i
   entry["limit"] = limit unless limit.empty?
 
-  # Modalities
-  in_mods  = input_modalities(m)
-  out_mods = output_modalities(m)
-  if in_mods.length > 1 || out_mods.length > 1
-    entry["modalities"] = {
-      "input"  => in_mods,
-      "output" => out_mods
-    }
-  end
+  # An explicit empty list stops OpenCode from offering reasoning variants on
+  # models that do not support reasoning.
+  entry["variants"] = [] unless m["supports_reasoning"]
 
   opencode_models[model_id] = entry
 end
