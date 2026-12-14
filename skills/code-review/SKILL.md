@@ -18,7 +18,9 @@ Rules:
 - Use Markdown inside body strings.
 - Prepend comments with severity levels high 🟥, medium 🟨, low 🟩.
 - Add a summary as high-level overview
-- At the end, add a summarized list of all findings, one finding per line.
+- At the end, add a summarized numbered list of all findings, one finding per line.
+- Every line of that final list MUST start with the same severity marker used in the detailed comment, in this exact shape: `<number>. <emoji> <path:line>: <finding>`. Example: `1. 🟥 src/fileio.c:234: unbounded index into input[33]`. Never drop the emoji in the summary.
+- Before sending, verify that every numbered summary line starts with 🟥, 🟨, or 🟩.
 
 For each issue: What -> Where (file:line) -> Why -> How (code example)
 
